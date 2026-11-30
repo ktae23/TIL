@@ -267,6 +267,29 @@ public Optional<E> replace(String name, E newEntry) {
 
 `replace()` 는 **키가 없으면 아무것도 하지 않고 `Optional.empty()`** 를 돌려준다. 새 인스턴스를 넣지 않는다. 그리고 **기존 인스턴스의 상태(슬라이딩 윈도, 서킷 상태)를 버린다.** 운영 중 설정을 바꾸면 윈도가 비워지므로, 바꾼 직후 서킷은 `minimumNumberOfCalls` 를 다시 채울 때까지 열리지 않는다. `remove()` 도 같은 모양으로 `EntryRemovedEvent` 를 발행한다.
 
+#### 언제 `replace()` 를 쓰나 — 그리고 안 써도 되는 경우
+
+`CircuitBreakerConfig` 는 불변이고 `CircuitBreaker` 에는 `changeConfig()` 가 없다. 그래서 **서킷의 임계값·윈도 설정을 재배포 없이 바꾸는 방법은 새 인스턴스를 만들어 같은 이름에 끼우는 `replace()` 뿐**이다. 쓰는 자리는 대체로 둘이다.
+
+- **장애 중 긴급 조정** — 하류가 느려지는데 `slowCallDurationThreshold`·`failureRateThreshold` 를 당장 조이거나 풀어야 할 때. 관리 API나 피처 플래그로 값을 받아 `replace()` 한다.
+- **설정 서버 갱신 반영** — 설정 값이 바뀌어도 이미 만들어진 인스턴스에는 안 들어간다(위의 `computeIfAbsent` 때문). 갱신 이벤트를 받아 설정을 다시 만들고 `replace()` 한다.
+
+`remove()` 는 결이 다르다. 테넌트·호스트별로 동적으로 만든 인스턴스를 **그 대상이 사라졌을 때 치우는** 용도다. 안 지우면 맵과 미터가 계속 쌓인다.
+
+대가는 상태 초기화다. 새 인스턴스는 **빈 윈도 + CLOSED** 로 시작하므로, **OPEN 중에 교체하면 차단이 풀려** 아직 죽어 있는 하류로 트래픽이 들어간다. 그래서 CLOSED 일 때 바꾸거나, 초기화가 곧 의도일 때만 쓴다. 바꾸려는 게 설정이 아니면 `replace()` 까지 갈 필요가 없다.
+
+| 하고 싶은 것 | 쓰는 API | 상태 |
+|---|---|---|
+| 서킷 상태만 강제 (강제 OPEN, 끄기, 닫기) | `transitionToForcedOpenState()` / `transitionToDisabledState()` / `transitionToClosedState()` | 설정 유지 |
+| RateLimiter 한도·대기 시간 | `changeLimitForPeriod(int)` / `changeTimeoutDuration(Duration)` | 유지 |
+| (세마포어) Bulkhead 동시 호출 수 | `changeConfig(BulkheadConfig)` | 유지 |
+| CircuitBreaker 임계값·윈도 | `registry.replace(name, CircuitBreaker.of(name, newConfig))` | **초기화** |
+
+두 가지를 더 본다.
+
+- **옛 인스턴스를 쥔 코드는 교체를 모른다.** Spring AOP(`CircuitBreakerAspect`)는 호출마다 `circuitBreakerRegistry.circuitBreaker(backend, config)` 로 이름 조회를 하므로 새 인스턴스를 바로 쓴다. 반면 기동 시 `CircuitBreaker.decorateSupplier(cb, ...)` 로 감싸 필드에 둔 함수는 계속 옛 인스턴스를 쓴다.
+- **`SemaphoreBulkhead.changeConfig()` 로 값을 내리면 호출 스레드가 막힐 수 있다.** 내부에서 `semaphore.acquireUninterruptibly(-delta)` 로 줄인 만큼의 허가를 회수하므로, 50 → 20 으로 내릴 때 진행 중인 호출이 30개 이상 끝나야 반환된다. 관리 API 요청 스레드에서 부르면 그동안 응답이 없다. `ThreadPoolBulkhead` 에는 `changeConfig()` 가 없다.
+
 `getAllTags(tags)` 는 `new HashMap<>(registryTags)` 에 `allTags.putAll(tags)` 를 한다 — 즉 **인스턴스 태그가 Registry 태그를 덮어쓴다** (`putAll` 이 나중). Registry 태그는 `CircuitBreakerRegistry.custom().withTags(...)` 로 준다. Micrometer 지표의 라벨이 되므로 `region`/`cluster` 같은 전역 태그는 Registry 에, `tenant` 같은 인스턴스별 태그는 조회 시점에 주는 게 맞다.
 
 ### Registry 이벤트 — 실무에서 뭘 하나
@@ -525,6 +548,7 @@ Registry 하나에 아래 순서로 요청을 보낸다. 시작 상태: 설정 �
 - 설정 상속(default → shared → instance)은 core 가 아니라 `framework-common` 이 한다. `baseConfig` 를 쓰면 default 는 자동으로 끼지 않는다.
 - 저장소는 FutureHashMap — 승자 하나만 맵 락 밖에서 생성하고 패자는 `join()` 으로 기다린다. 실패하면 흔적을 지워 다음 호출이 재시도한다.
 - `replace()` 는 있는 키만 교체하고 **윈도를 초기화**한다. `remove()`/`replace()` 는 이벤트를 쏴 지표까지 정리한다.
+- 런타임 변경은 대상별로 고른다 — 상태만이면 `transitionTo*()`, RateLimiter·세마포어 Bulkhead 는 `change*()`(상태 유지), CircuitBreaker 설정은 `replace()`(초기화, OPEN 중이면 차단이 풀림).
 - `CircuitBreaker.of()` 를 메서드 안에서 부르는 코드는 리뷰에서 바로 의심한다.
 
 ---
@@ -536,4 +560,4 @@ Registry 하나에 아래 순서로 요청을 보낸다. 시작 상태: 설정 �
 ---
 *Resilience4j v2.4.0 기준 · 소스 커밋 7e3ab525*
 
-*마지막 업데이트: 2026년 10월*
+*마지막 업데이트: 2026년 11월*
