@@ -280,7 +280,7 @@ p50 = 80ms, p99 = 420ms 가 나왔다고 하면,
 
 | 설정 | 값 | 근거 |
 |---|---|---|
-| `slowCallDurationThreshold` | `1s` | p99 의 2~3배. 정상 범위의 롱테일을 slow 로 세지 않되, 열화는 즉시 잡는 선 |
+| `slowCallDurationThreshold` | `1s` | p99 의 2~3배. 정상 범위의 롱테일을 slow 로 세지 않되, 열화는 즉시 잡는 선 (보수적 설정. 더 민감하게는 p99 × 1.2 + `slowCallRateThreshold` 30 — [12편](./12-production-design.md)) |
 | `slowCallRateThreshold` | `50` | 절반이 1초를 넘으면 명백한 열화 |
 | TimeLimiter `timeoutDuration` | `2s` | `slowCallDurationThreshold` 보다 넉넉하게. 타임아웃은 최후 방어선 |
 
@@ -349,7 +349,7 @@ class CatalogService(timerRegistry: TimerRegistry, private val client: CatalogHt
 설정을 코드로 조립할 때는 Kotlin DSL 이 있습니다.
 
 ```kotlin
-val config = timerConfigOf {
+val config = TimerConfig {
     metricNames("catalog.lookup.calls")
     onFailureTagResolver { t -> if (t is TimeoutException) "timeout" else t::class.simpleName ?: "unknown" }
 }

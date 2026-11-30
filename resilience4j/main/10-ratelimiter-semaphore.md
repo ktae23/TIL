@@ -260,7 +260,7 @@ flowchart LR
 | 유휴 시 비용 | 0 (아무 일도 안 일어남) | tick마다 `refreshLimit()` 실행 |
 | 정밀도 | 나노초 단위 계산. 사이클 경계가 절대 좌표 | 스케줄러 tick 해상도에 종속 |
 | 라이프사이클 | 불필요 | **`shutdown()` 필수**(안 하면 누수, #1683) |
-| `limitForPeriod` 변경 | `State`의 config 교체로 즉시 반영 | config만 교체 → 세마포어는 **다음 tick의 `refreshLimit()`에서 보정** |
+| `limitForPeriod` 변경 | `State`의 config는 즉시 교체되지만 현재 사이클의 남은 허가(`activePermissions`)는 그대로 → **새 한도는 다음 사이클부터** (`RateLimiter` Javadoc) | config만 교체 → 세마포어는 **다음 tick의 `refreshLimit()`에서 보정** |
 | 메모리 | `State` 객체 1개(+CAS 실패 시 임시) | `Semaphore` + AQS 노드 + 스케줄 작업 |
 | 기본 구현 | **그렇다** | 아니다. 직접 `new` 해야 함 |
 | 적합한 상황 | 고TPS, 짧은 주기, 논블로킹 경로 | 낮은 TPS + FIFO 순서가 요구사항일 때 |
@@ -598,4 +598,4 @@ try {
 ---
 *Resilience4j v2.4.0 기준 · 소스 커밋 7e3ab525*
 
-*마지막 업데이트: 2026년 10월*
+*마지막 업데이트: 2026년 11월*

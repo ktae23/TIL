@@ -209,7 +209,7 @@ fun <T> Flow<T>.circuitBreaker(circuitBreaker: CircuitBreaker): Flow<T> =
 | `Flow<T>.retry(retry)` | `onEach` + `retryWhen` + `onCompletion` | 값마다 결과 판정, 실패 시 **스트림 전체 재시작** |
 | `Flow<T>.timeLimiter(tl)` / `Flow<T>.timer(timer)` | `channelFlow` + `executeSuspendFunction` / `onStart` + `onCompletion` | 스트림 전체 수집에 타임아웃 / 시작~완료 전 구간 측정 |
 
-`FlowRateLimiter.kt` 는 정말 한 줄 — `onStart { rateLimiter.awaitPermission() }` 입니다. **값이 1000개 흘러도 허가는 1개만 소비합니다.** "초당 100건" 을 기대하고 붙였다면 완전히 잘못 쓴 겁니다. 값당 제한이 필요하면 `onEach { rateLimiter.awaitPermission() }` 을 직접 써야 합니다. 그리고 `FlowRetry.kt` 의 `retryWhen` 은 **업스트림 Flow 를 처음부터 다시 수집**합니다. 이미 내려보낸 값은 회수되지 않으므로 **소비자가 같은 값을 두 번 받을 수 있습니다** — 멱등하지 않은 소비자(저장·전송·결제)가 붙어 있으면 중복 처리됩니다.
+`FlowRateLimiter.kt` 는 정말 한 줄 — `onStart { rateLimiter.awaitPermission() }` 입니다. **값이 1000개 흘러도 허가는 1개만 소비합니다.** "초당 100건" 을 기대하고 붙였다면 완전히 잘못 쓴 겁니다. 값당 제한이 필요하면 `onEach { rateLimiter.executeSuspendFunction { } }` 처럼 원소마다 허가를 받아야 합니다(`awaitPermission()` 은 `internal` 이라 밖에서 부를 수 없습니다). 그리고 `FlowRetry.kt` 의 `retryWhen` 은 **업스트림 Flow 를 처음부터 다시 수집**합니다. 이미 내려보낸 값은 회수되지 않으므로 **소비자가 같은 값을 두 번 받을 수 있습니다** — 멱등하지 않은 소비자(저장·전송·결제)가 붙어 있으면 중복 처리됩니다.
 
 ### 3.8 설정 DSL — `inline fun` + 수신 객체 지정 람다 + `apply`
 
@@ -304,7 +304,7 @@ class PaymentResilienceConfig {
 }
 ```
 
-`TimeLimiter` 는 코루틴을 취소할 뿐 **소켓을 닫지 않습니다.** `WebClient` 쪽에 `HttpClient.create().responseTimeout(Duration.ofMillis(1500))` 과 `CONNECT_TIMEOUT_MILLIS = 500` 을 함께 걸어, 평시에는 `TimeLimiter`(900ms)가 먼저 끊고 클라이언트 타임아웃은 안전망으로만 동작하게 하세요.
+`TimeLimiter` 는 코루틴을 취소할 뿐 **소켓을 닫지 않습니다.** `WebClient` 쪽에 `HttpClient.create().responseTimeout(Duration.ofMillis(700))` 과 `CONNECT_TIMEOUT_MILLIS = 500` 을 함께 걸어, 평시에는 클라이언트 타임아웃이 먼저 끊어 소켓까지 정리하고 `TimeLimiter`(900ms)는 안전망으로 동작하게 하세요. 클라이언트 타임아웃을 TimeLimiter 보다 길게 두면 TimeLimiter 가 먼저 끊고, 커넥션 정리는 취소 전파에 기대게 됩니다([08편](./08-reactor-operators.md)·[12편](./12-production-design.md)과 같은 순서).
 
 ### 4.2 호출 코드
 

@@ -371,7 +371,7 @@ RPS × slidingWindowSize(초) ≥ 2 × minimumNumberOfCalls
 
 | 트래픽 | 예시 | 권장 | 이유 |
 |---|---|---|---|
-| < 1 RPS | 야간 배치, 관리 API | **COUNT_BASED** (size 20~50, min 10~20) | 시간 윈도는 최소 호출 수를 영원히 못 채운다 |
+| < 1 RPS | 야간 배치, 관리 API | **COUNT_BASED** (size 20~50, min 10~20) | 짧은 시간 윈도(10~30s)는 최소 호출 수를 못 채운다. 판정식을 만족할 만큼 길게 잡으면 TIME 도 가능([04편](./04-sliding-window-count.md)이 비판한 건 size 100 횟수 기반) |
 | 1~10 RPS | 백오피스, 저빈도 외부 API | **COUNT_BASED** (size 50~100, min 20~50) | 시간 윈도를 쓰려면 size 를 60초 이상 늘려야 하고 반응이 둔해진다 |
 | 10~100 RPS | 일반 서비스 API | **TIME_BASED** (size 10~30s, min 20~50) | 10 RPS × 10s = 100건 ≥ 2×50. "최근 10초"가 운영 직관과 일치 |
 | > 100 RPS | 주요 경로, 게이트웨이 | **TIME_BASED** (size 10s, min 100) | 횟수 기반은 100건이 1초도 안 되어 소진돼 윈도가 과도하게 짧아진다 |
@@ -547,4 +547,4 @@ LOCK_FREE 도입 전 확인할 세 가지: ① JFR/async-profiler 로 `SlidingTi
 ---
 *Resilience4j v2.4.0 기준 · 소스 커밋 7e3ab525*
 
-*마지막 업데이트: 2026년 10월*
+*마지막 업데이트: 2026년 11월*

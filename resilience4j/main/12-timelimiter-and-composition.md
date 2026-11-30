@@ -449,6 +449,8 @@ TimeLimiter(1s)( Retry( call ) )
 
 "바깥 레이어 대기"를 빼먹는 경우가 많습니다. 기본 순서에서 **RateLimiter는 TimeLimiter보다 바깥**입니다. `RateLimiter.decorateCompletionStage()`는 `waitForPermission(...)`을 먼저 호출해 `timeoutDuration`까지 블로킹하고 **그 다음에** 안쪽 stage를 만듭니다. 그 대기 시간은 TimeLimiter의 예산에 포함되지 않고 **더해집니다.**
 
+Bulkhead도 마찬가지입니다. 기본 순서에서 Bulkhead는 TimeLimiter **안쪽**이지만, `TimeLimiterImpl.decorateCompletionStage()`는 `supplier.get()`을 먼저 호출하고 **그 다음에** `Timeout.of(...)`로 타이머를 겁니다. `SemaphoreBulkhead`의 `tryAcquirePermission()`은 바로 이 `supplier.get()` 안에서 `maxWaitDuration`까지 블로킹하므로, 그 대기는 시계가 돌기 전에 끝납니다. 감싸는 순서와 상관없이 **시도마다 예산에 더해집니다.**
+
 계산 예 — 게이트웨이 3초:
 
 | 레이어 | 설정 | 최악 기여 |
@@ -458,17 +460,17 @@ TimeLimiter(1s)( Retry( call ) )
 | Retry `maxAttempts` | 3 | — |
 | Retry 백오프 (200ms, ×2, 지수 2배) | 200 + 400 | +600 ms |
 | TimeLimiter `timeoutDuration` (시도별) | 800 ms × 3 | +2,400 ms |
-| Bulkhead `maxWaitDuration` | 50 ms × 3 | +150 ms (TimeLimiter 안이므로 각 시도의 800ms에 포함) |
+| Bulkhead `maxWaitDuration` | 50 ms × 3 | +150 ms (TimeLimiter 시계가 돌기 전에 블로킹 → 예산에 **더해짐**) |
 | 네트워크·직렬화 오버헤드 | ~50 ms | +50 ms |
-| **합계** | | **3,100 ms > 3,000 ms ❌** |
+| **합계** | | **3,300 ms > 3,000 ms ❌** |
 
 초과했습니다. 조정안:
 
 | 조정 | 결과 |
 |---|---|
-| `maxAttempts` 3 → 2 | 100 + 200 + 1,600 + 50 = **1,950 ms ✅** (여유 1,050 ms) |
-| TimeLimiter 800 → 600 ms 유지 3회 | 100 + 600 + 1,800 + 50 = **2,550 ms ✅** (여유 450 ms) |
-| 백오프 200 → 100 ms, 시도 3회 | 100 + 300 + 2,400 + 50 = **2,850 ms ✅** (여유 150 ms, 빡빡함) |
+| `maxAttempts` 3 → 2 | 100 + 200 + 1,600 + 100 + 50 = **2,050 ms ✅** (여유 950 ms, 32%) |
+| TimeLimiter 800 → 600 ms 유지 3회 | 100 + 600 + 1,800 + 150 + 50 = **2,700 ms ✅** (여유 300 ms, 10% — 아래 20% 기준 미달) |
+| 백오프 200 → 100 ms, 시도 3회 | 100 + 300 + 2,400 + 150 + 50 = **3,000 ms ❌** (여유 0) |
 
 **여유는 상위 타임아웃의 20% 이상 남기세요.** GC 정지, 커넥션 획득 지연, 스레드 스케줄링은 예산표에 없는데 실제로는 발생합니다.
 
@@ -549,7 +551,7 @@ public class RecommendationPipeline {
             // ⑤ 가장 안쪽: 동시 실행 상한 (하류 커넥션 풀 보호)
             .ofCompletionStage(client::fetchAsync)
             .withBulkhead(bulkhead)
-            // ④ 시도별 시간 예산. Bulkhead 대기 시간까지 이 예산에 포함된다
+            // ④ 시도별 시간 예산. Bulkhead 대기는 타이머가 걸리기 전에 끝나므로 이 예산 '밖'이다(시도마다 더해짐)
             .withTimeLimiter(timeLimiter, scheduler)
             // ③ 유입 속도 제한 (상대 쿼터 보호). 이 대기는 ④의 예산 '밖'이다
             .withRateLimiter(rateLimiter)
@@ -623,14 +625,14 @@ Supplier<CompletionStage<Recommendation>> wrong2 = Decorators
 
 무엇이 깨지나:
 
-1. **Bulkhead 대기 시간이 TimeLimiter 예산에서 빠집니다.** `maxWaitDuration=500ms` + `timeoutDuration=1s`면 실제 최대 지연이 1.5초입니다. 예산표가 틀리기 시작합니다.
+1. **Bulkhead 대기 시간은 여기서도 예산 밖입니다.** `maxWaitDuration=500ms` + `timeoutDuration=1s`면 실제 최대 지연이 1.5초입니다. 다만 3.8에서 봤듯 기본 순서에서도 Bulkhead 대기는 TimeLimiter 시계가 돌기 전에 끝나 예산에 더해지므로, 순서를 뒤집어서 생기는 차이는 아닙니다. 실제로 달라지는 건 아래 2번입니다.
 2. **permit 반납 시점이 늦어집니다.** TimeLimiter가 1초에 타임아웃을 선언해도 `Bulkhead.decorateCompletionStage()`의 `whenComplete`에서 `onComplete()`가 불리는 건 안쪽 stage가 완료될 때입니다. 이 경우엔 TimeLimiter가 `completeExceptionally`로 완료시키므로 반납은 되지만, **하류 스레드는 여전히 살아 있습니다.** Bulkhead가 "비어 있다"고 보고하는데 실제로는 하류 스레드가 계속 쌓이는, 지표와 현실이 어긋나는 상태가 됩니다.
 3. `ThreadPoolBulkhead`를 쓰는 경우에는 아예 **구성이 불가능**합니다. TimeLimiter가 제한할 `CompletionStage`를 Bulkhead가 만들어 주는 구조이므로, Bulkhead가 바깥이면 안쪽에 감쌀 `CompletionStage`가 없습니다. Spring AOP가 Bulkhead 애스펙트를 가장 안쪽(`LOWEST_PRECEDENCE - 1`)으로 고정한 이유입니다.
 
 ### 4-4. 예산표를 설정으로 옮기기
 
 ```yaml
-# 게이트웨이 타임아웃 3s 기준. 합계 1,950ms (여유 35%)
+# 게이트웨이 타임아웃 3s 기준. 합계 2,050ms (여유 32%)
 resilience4j:
   retry:
     instances:
@@ -682,12 +684,14 @@ resilience4j:
 
 ```
 RateLimiter 대기        100 ms
-+ 시도1 (TimeLimiter)   800 ms   (Bulkhead 대기 50ms 포함)
++ 시도1 Bulkhead 대기    50 ms   (TimeLimiter 시계가 돌기 전)
++ 시도1 (TimeLimiter)   800 ms
 + 백오프                200 ms
++ 시도2 Bulkhead 대기    50 ms
 + 시도2 (TimeLimiter)   800 ms
 + 오버헤드               50 ms
 ---------------------------------
-= 1,950 ms  <  3,000 ms  ✅  여유 1,050 ms (35%)
+= 2,050 ms  <  3,000 ms  ✅  여유 950 ms (32%)
 ```
 
 `slow-call-duration-threshold: 600ms`를 TimeLimiter의 800ms보다 **짧게** 둔 것에 주목하세요. 그래야 타임아웃으로 끝나기 전에 "느려지고 있다"는 신호가 서킷에 쌓입니다. 둘을 같게 두면 느린호출 판정이 사실상 타임아웃 판정과 겹쳐 선행 지표의 가치를 잃습니다.
@@ -842,4 +846,4 @@ flowchart LR
 ---
 *Resilience4j v2.4.0 기준 · 소스 커밋 7e3ab525*
 
-*마지막 업데이트: 2026년 10월*
+*마지막 업데이트: 2026년 11월*

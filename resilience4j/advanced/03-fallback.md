@@ -402,10 +402,12 @@ resilience4j:
         minimum-number-of-calls: 20
         failure-rate-threshold: 50
         wait-duration-in-open-state: 30s
-        event-consumer-buffer-size: 20  # 인스턴스가 많아지므로 버퍼는 작게
+        event-consumer-buffer-size: 20  # ⚠ 동적 인스턴스에는 적용 안 됨 — 아래 주의 참고
     # instances 블록이 없어도 동작한다 — Aspect 의 getOrCreateCircuitBreaker() 가
     # getConfiguration("externalErp") 로 설정을 찾아 circuitBreaker("erp-acme", config) 를 lazy 생성.
 ```
+
+**주의 — Config 밖 필드는 `configs.default` 를 따릅니다.** `sliding-window-size` 같은 `CircuitBreakerConfig` 필드는 `getConfiguration("externalErp")` 로 들어가지만, `event-consumer-buffer-size`·`register-health-indicator`·`allow-health-indicator-to-fail` 처럼 Config 객체에 없는 필드는 **인스턴스 이름으로** 프로퍼티를 찾습니다(`CommonCircuitBreakerConfigurationProperties.findCircuitBreakerProperties()`). `instances` 에 없는 이름이면 `configs.default` 만 보므로, 위의 20 은 쓰이지 않고 `configs.default` 값(없으면 100)이 적용됩니다. 동적 인스턴스의 버퍼를 줄이려면 `configs.default` 에 둬야 합니다.
 
 **가드레일**: 새 이름마다 인스턴스가 추가되고, 각각이 슬라이딩 윈도 + 이벤트 버퍼 메모리와 **메트릭 태그 하나** 를 차지합니다. `ErpInstanceNamer` 처럼 **허용 목록으로 좁히는 레이어** 를 두고, `curl -s localhost:8080/actuator/circuitbreakers | jq '.circuitBreakers | length'` 로 인스턴스 수를 감시하세요.
 

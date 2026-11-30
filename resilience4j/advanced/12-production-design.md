@@ -141,7 +141,7 @@ Retry 기본 대기는 고정 간격이다(`RetryConfig.DEFAULT_INTERVAL_FUNCTIO
 
 | 설정 | 산정식 | 예시 |
 |---|---|---|
-| `slowCallDurationThreshold` | 관측 p99 × 1.2 | p99 420ms → **500ms** |
+| `slowCallDurationThreshold` | 관측 p99 × 1.2 (민감한 쪽. 롱테일이 긴 경로는 [07편](./07-timer-module.md)처럼 × 2~3 + `slowCallRateThreshold` 50) | p99 420ms → **500ms** |
 | `failureRateThreshold` | 평시 에러율 × 3 (최소 10%) | 평시 2% → **10%** |
 | `slidingWindowSize` (COUNT) | TPS × 판단 희망 시간(초) | 50 TPS × 10s → **500** |
 | `minimumNumberOfCalls` | `slidingWindowSize` × 0.2 | 500 × 0.2 → **100** |

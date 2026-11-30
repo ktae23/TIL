@@ -59,7 +59,7 @@ flowchart TD
 | 옵션 | 타입 | 기본값 | 의미 |
 |---|---|---|---|
 | `maxAttempts` | `int` | **3** | **총 시도 횟수**. `>= 1` |
-| `waitDuration` | `Duration` | (없음) | 고정 대기. 내부적으로 `intervalBiFunction` 을 설정한다. `toMillis() >= 0` |
+| `waitDuration` | `Duration` | 미설정 시 500ms 고정 (`DEFAULT_WAIT_DURATION`) | 고정 대기. 내부적으로 `intervalBiFunction` 을 설정한다. `toMillis() >= 0` |
 | `intervalFunction` / `intervalBiFunction` | `IntervalFunction` / `IntervalBiFunction<T>` | 고정 500ms (`ofDefaults()`) | 시도 횟수 → 대기 ms / (시도 횟수, 결과\|예외) → 대기 ms |
 | `retryOnResultPredicate` | `Predicate<T>` | **null (비활성)** | 정상 반환값을 보고 재시도할지 |
 | `retryExceptions` / `ignoreExceptions` | `Class[]` | **빈 배열** | 재시도할 / 재시도하지 않을 예외(상속 포함) |
@@ -588,4 +588,4 @@ flowchart LR
 ---
 *Resilience4j v2.4.0 기준 · 소스 커밋 7e3ab525*
 
-*마지막 업데이트: 2026년 10월*
+*마지막 업데이트: 2026년 11월*

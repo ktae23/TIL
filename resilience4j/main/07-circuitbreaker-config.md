@@ -560,7 +560,7 @@ CircuitBreakerConfig.custom()
 | `minimumNumberOfCalls` / `failureRateThreshold` | **최소 20**(10 아래 금지) / 50% 에서 출발. 폴백이 좋으면 ↓(30), 오탐 비용이 크면 ↑(60~70) |
 | `slowCallDurationThreshold` | `p99 × 1.5~2.0`, 단 `< readTimeout × 0.5` |
 | `slowCallRateThreshold` | 평상시 초과율 × 2~3. **기본값 100 은 비활성과 같다** |
-| `waitDurationInOpenState` / `permittedNumberOfCallsInHalfOpenState` | 10~60초(복구 실패가 반복되면 `ofExponentialBackoff()`) / `min(minimumNumberOfCalls, 10)`, 저트래픽은 3~5 |
+| `waitDurationInOpenState` / `permittedNumberOfCallsInHalfOpenState` | 10~60초(복구 실패가 반복되면 `ofExponentialBackoff()`) / `min(minimumNumberOfCalls, 10)`, 저트래픽은 3~5 (시험 호출이 몇 분에 한 건꼴인 야간 경로는 1~3 — [06편](./06-circuitbreaker-state-machine.md) 시나리오) |
 | `maxWaitDurationInHalfOpenState` | 0(비활성) → **대기 시간의 1~2배 권장.** HALF_OPEN 교착 탈출구 |
 | `writableStackTraceEnabled` | **false**(프로덕션). 디버깅 시에만 true |
 
@@ -593,4 +593,4 @@ CircuitBreakerConfig.custom()
 ---
 *Resilience4j v2.4.0 기준 · 소스 커밋 7e3ab525*
 
-*마지막 업데이트: 2026년 10월*
+*마지막 업데이트: 2026년 11월*
