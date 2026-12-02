@@ -266,7 +266,7 @@ struct fts_tokenize_param_t {
 };
 ```
 
-`mysql/plugin_ftparser.h`를 통해 커스텀 파서 플러그인을 작성할 수 있다. ngram 파서(`innodb_ft_enable_diag_print`)는 CJK(한중일) 언어 지원을 위한 대표적인 플러그인이다.
+`mysql/plugin_ftparser.h`를 통해 커스텀 파서 플러그인을 작성할 수 있다. 내장 ngram 파서(`WITH PARSER ngram`, 토큰 크기는 `ngram_token_size`)는 CJK(한중일) 언어 지원을 위한 대표적인 파서다. 사용법과 검색어 변환 규칙은 [13. MATCH AGAINST 검색 모드와 ngram 파서](13-fulltext-match-against-ngram.md) 참고.
 
 ### 3.8 검색 모드 상수
 
@@ -335,6 +335,10 @@ SELECT * FROM articles
 WHERE MATCH(title, body) AGAINST('"InnoDB index" @10' IN BOOLEAN MODE);
 
 -- 관련도 가중치 조정 — title 매치에 더 높은 가중치
+-- MATCH 컬럼 목록은 인덱스와 정확히 같아야 하므로 title, body 단독 인덱스가 따로 필요하다
+-- (InnoDB는 FULLTEXT 인덱스를 한 번에 하나씩만 만든다)
+-- ALTER TABLE articles ADD FULLTEXT ft_title (title);
+-- ALTER TABLE articles ADD FULLTEXT ft_body (body);
 SELECT id, title,
        MATCH(title) AGAINST('InnoDB') * 2 + MATCH(body) AGAINST('InnoDB') AS score
 FROM articles
